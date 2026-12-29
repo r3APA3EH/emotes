@@ -3,6 +3,8 @@ package io.github.kosmx.emotes.arch.screen.components;
 import com.zigythebird.playeranimcore.animation.Animation;
 import io.github.kosmx.emotes.PlatformTools;
 import io.github.kosmx.emotes.arch.McVersionCompat;
+import io.github.kosmx.emotes.arch.gui.dropdown.DropdownLayer;
+import io.github.kosmx.emotes.arch.gui.dropdown.MoreButton;
 import io.github.kosmx.emotes.arch.gui.widgets.EmoteListWidget;
 import io.github.kosmx.emotes.arch.gui.widgets.search.ISearchEngine;
 import io.github.kosmx.emotes.arch.library.modals.AcceptPrivacyScreen;
@@ -10,19 +12,22 @@ import io.github.kosmx.emotes.arch.library.LibraryFolderEntry;
 import io.github.kosmx.emotes.arch.library.LibraryNotifications;
 import io.github.kosmx.emotes.arch.library.LibraryStatus;
 import io.github.kosmx.emotes.arch.library.modals.BaseModalScreen;
+import io.github.kosmx.emotes.arch.screen.ingame.PlaybackFadeScreen;
 import io.github.kosmx.emotes.arch.screen.utils.EmoteListener;
 import io.github.kosmx.emotes.common.CommonData;
 import io.github.kosmx.emotes.server.config.Serializer;
 import io.github.kosmx.emotes.server.serializer.EmoteSerializer;
 import io.github.kosmx.emotes.server.serializer.EmoteWriter;
 import io.github.kosmx.emotes.server.services.InstanceService;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.layouts.LinearLayout;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.OptionsSubScreen;
 import net.minecraft.client.gui.screens.recipebook.RecipeBookComponent;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
@@ -33,7 +38,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.stream.Stream;
 
 /**
@@ -41,8 +45,12 @@ import java.util.stream.Stream;
  * Use to create your list of emotes. (dima_dencep uses it)
  */
 public abstract class EmoteSubScreen extends PreviewScreen {
+    private static final int SEARCH_GAP = Button.DEFAULT_SPACING / 2;
+    protected static final Component ACTIONS_GUIDE = Component.translatable("emotecraft.guide.list", MoreButton.DOTS);
+
     protected final boolean reloadOnOpen;
     protected final ISearchEngine searchEngine;
+    protected final DropdownLayer dropdowns = new DropdownLayer();
 
     @Nullable
     public EmoteListener watcher;
@@ -65,6 +73,7 @@ public abstract class EmoteSubScreen extends PreviewScreen {
     protected void init() {
         super.init();
         this.renderables.add(this.searchEngine);
+        this.renderables.add(this.dropdowns);
     }
 
     @Override
@@ -78,37 +87,47 @@ public abstract class EmoteSubScreen extends PreviewScreen {
 
     @Override
     protected void addTitle() {
-        if (this.searchBox == null) {
-            this.searchBox = this.searchEngine.createEditBox(this.font, RecipeBookComponent.SEARCH_HINT,
-                    () -> Objects.requireNonNull(this.list).getEmotes()
-            );
+        if (this.list == null) {
+            this.list = newEmoteListWidget();
+            this.searchBox = this.searchEngine.createEditBox(this.font, RecipeBookComponent.SEARCH_HINT, this.list::getEmotes);
             this.searchBox.setHint(RecipeBookComponent.SEARCH_HINT);
-            this.searchBox.setResponder((string) -> Objects.requireNonNull(this.list).filter(
-                    string.isBlank() ? null : this.searchEngine, string
-            ));
+            this.searchBox.setResponder(_ -> this.list.refreshFilter());
+            addOptions();
         }
-        this.layout.addToHeader(this.searchBox);
+        LinearLayout navigation = this.layout.addToHeader(LinearLayout.horizontal().spacing(SEARCH_GAP));
+        navigation.addChild(this.list.backButton());
+        navigation.addChild(this.searchBox);
     }
 
     protected EmoteListWidget newEmoteListWidget() {
         return new EmoteListWidget(
-                this.minecraft, width, this.layout.getContentHeight(), this.layout.getHeaderHeight(), 36
+                this.minecraft, width, this.layout.getContentHeight(), this.layout.getHeaderHeight(), 36, this.dropdowns
         ) {
             @Override
             public void setSelected(@Nullable EmoteListWidget.ListEntry entry) {
                 super.setSelected(entry);
-                onPressed(entry);
+                if (!playsOnPress()) onPressed(entry, true);
             }
 
             @Override
-            public boolean setLastFolder(FolderEntry folder) {
+            protected boolean playsOnPress() {
+                return EmoteSubScreen.this.playsOnPress();
+            }
+
+            @Override
+            protected void pressEmote(EmoteLikeEntry entry, boolean withSound) {
+                onPressed(entry, withSound);
+            }
+
+            @Override
+            public boolean setLastFolder(@Nullable FolderEntry folder) {
                 if (folder instanceof LibraryFolderEntry libraryFolder && PlatformTools.getConfig().cloudLibraryStatus.get() != LibraryStatus.ENABLED) {
                     McVersionCompat.INSTANCE.setScreen(minecraft, new AcceptPrivacyScreen(EmoteSubScreen.this, () -> {
                         PlatformTools.getConfig().cloudLibraryStatus.set(LibraryStatus.ENABLED);
                         Serializer.INSTANCE.saveConfig();
                         LibraryNotifications.refresh(minecraft); // the library was just enabled
                         McVersionCompat.INSTANCE.setScreen(minecraft, EmoteSubScreen.this); // Re-show first, then navigate on the now-active screen.
-                        setLastFolder(libraryFolder);
+                        navigate(libraryFolder);
                     }));
                     return false;
                 }
@@ -131,10 +150,6 @@ public abstract class EmoteSubScreen extends PreviewScreen {
 
     @Override
     protected void addContents() {
-        if (this.list == null) {
-            this.list = newEmoteListWidget();
-            addOptions();
-        }
         this.layout.addToContents(this.list);
     }
 
@@ -142,18 +157,21 @@ public abstract class EmoteSubScreen extends PreviewScreen {
 
     @Override
     protected void addFooter() {
-        LinearLayout linearLayout = this.layout.addToFooter(LinearLayout.horizontal().spacing(Button.DEFAULT_SPACING));
-
-        if (this.list != null) linearLayout.addChild(this.list.createBackButton());
-        linearLayout.addChild(Button.builder(CommonComponents.GUI_DONE,
+        this.layout.addToFooter(Button.builder(CommonComponents.GUI_DONE,
                 _ -> onClose()
-        ).width(200).build());
+        ).width(Button.BIG_WIDTH).build());
     }
 
-    protected abstract void onPressed(@Nullable EmoteListWidget.ListEntry selected);
+    protected abstract void onPressed(@Nullable EmoteListWidget.ListEntry selected, boolean withSound);
+
+    protected abstract boolean playsOnPress();
 
     @Override
     protected void repositionElements() {
+        if (this.list != null && this.searchBox != null) {
+            int available = this.width - 2 * Button.DEFAULT_SPACING - this.list.backButton().getWidth() - SEARCH_GAP;
+            this.searchBox.setWidth(Math.clamp(available, Button.DEFAULT_HEIGHT, Button.BIG_WIDTH));
+        }
         if (this.list != null) this.list.updateSize(this.width, this.layout);
         this.layout.arrangeElements();
         if (this.list != null) this.list.refreshScrollAmount(); // The entries follow the position the layout just gave the list
@@ -205,6 +223,7 @@ public abstract class EmoteSubScreen extends PreviewScreen {
     }
 
     private static @Nullable EmoteSubScreen shownBy(@Nullable Screen screen) {
+        if (screen instanceof PlaybackFadeScreen fade) screen = fade.menu();
         if (screen instanceof EmoteSubScreen emotes) return emotes;
         return BaseModalScreen.backgroundOf(screen) instanceof EmoteSubScreen emotes ? emotes : null;
     }
@@ -235,8 +254,23 @@ public abstract class EmoteSubScreen extends PreviewScreen {
     }
 
     @Override
+    public boolean mouseClicked(@NonNull MouseButtonEvent event, boolean doubleClick) {
+        return this.dropdowns.mouseClicked(event, doubleClick) || super.mouseClicked(event, doubleClick);
+    }
+
+    @Override
+    public boolean keyPressed(@NonNull KeyEvent event) {
+        return this.dropdowns.keyPressed(event) || super.keyPressed(event);
+    }
+
+    @Override
+    protected void updateNarratedWidget(@NonNull NarrationElementOutput output) {
+        if (!this.dropdowns.updateNarration(output)) super.updateNarratedWidget(output);
+    }
+
+    @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (this.searchEngine.mouseScrolled(mouseX, mouseY, scrollX, scrollY)) {
+        if (this.dropdowns.mouseScrolled(mouseX, mouseY, scrollX, scrollY) || this.searchEngine.mouseScrolled(mouseX, mouseY, scrollX, scrollY)) {
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
@@ -262,11 +296,5 @@ public abstract class EmoteSubScreen extends PreviewScreen {
                 CommonData.LOGGER.warn("Failed to walk!", th);
             }
         }
-    }
-
-    @Override
-    protected void extractBlurredBackground(@NonNull GuiGraphicsExtractor graphics) {
-        if (BaseModalScreen.isShowing(this.minecraft)) return;
-        super.extractBlurredBackground(graphics);
     }
 }

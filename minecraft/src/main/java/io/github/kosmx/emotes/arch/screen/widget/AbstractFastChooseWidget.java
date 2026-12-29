@@ -2,6 +2,7 @@ package io.github.kosmx.emotes.arch.screen.widget;
 
 import io.github.kosmx.emotes.PlatformTools;
 import io.github.kosmx.emotes.arch.McVersionCompat;
+import io.github.kosmx.emotes.arch.gui.dropdown.DropdownLayer;
 import io.github.kosmx.emotes.arch.screen.utils.PageButton;
 import io.github.kosmx.emotes.arch.screen.widget.preview.elemets.PlayerChooseElement;
 import net.minecraft.client.Minecraft;
@@ -29,19 +30,21 @@ public abstract class AbstractFastChooseWidget extends AbstractWidget implements
     private final List<IChooseElement> chooseElements = new ArrayList<>();
 
     public final FastChooseController controller;
+    public final DropdownLayer dropdowns;
 
     @Nullable
     private GuiEventListener focused;
     private boolean isDragging;
 
-    protected final PageButton forwardButton = new PageButton(RecipeBookPage.PAGE_FORWARD_SPRITES, false, this::onForwardButton);
-    protected final PageButton backButton = new PageButton(RecipeBookPage.PAGE_BACKWARD_SPRITES, false, this::onBackButton);
+    protected final PageButton forwardButton = new PageButton(RecipeBookPage.PAGE_FORWARD_SPRITES, this::onForwardButton);
+    protected final PageButton backButton = new PageButton(RecipeBookPage.PAGE_BACKWARD_SPRITES, this::onBackButton);
 
     private static int currentPage;
 
-    protected AbstractFastChooseWidget(FastChooseController controller, int x, int y, int size, Component message) {
+    protected AbstractFastChooseWidget(FastChooseController controller, DropdownLayer dropdowns, int x, int y, int size, Component message) {
         super(x, y, size, size, message);
         this.controller = controller;
+        this.dropdowns = dropdowns;
 
         this.elements.add(this.forwardButton);
         this.elements.add(this.backButton);
@@ -71,13 +74,22 @@ public abstract class AbstractFastChooseWidget extends AbstractWidget implements
 
         graphics.text(font, text, centerX - (textWidth / 2), centerY - (font.lineHeight / 2), -1);
 
+        // All slots share a frame. Vanilla checks hover before it draws each widget.
+        float progress = openingProgress();
         for (AbstractWidget widget : this.elements) {
-            if (widget instanceof PlayerChooseElement element && element.suppressesHover()) {
-                McVersionCompat.INSTANCE.extractRenderableWithoutMouse(widget, graphics, a);
-            } else {
-                McVersionCompat.INSTANCE.extractRenderable(widget, graphics, mouseX, mouseY, a);
+            if (widget instanceof PlayerChooseElement element) {
+                element.layout(progress);
+                if (progress <= 0.9F) {
+                    McVersionCompat.INSTANCE.extractRenderableWithoutMouse(widget, graphics, a);
+                    continue;
+                }
             }
+            McVersionCompat.INSTANCE.extractRenderable(widget, graphics, mouseX, mouseY, a);
         }
+    }
+
+    protected float openingProgress() {
+        return 1.0F;
     }
 
     public int globalPadding() {

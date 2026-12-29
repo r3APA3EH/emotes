@@ -8,13 +8,17 @@
     "network.ServerGamePacketListenerImplMixin"
   ],
   "client": [
+    "AbstractScrollAreaMixin",
     "AvatarAnimManagerMixin",
     "EmoteAvatarMixin",
     "EntityRenderDispatcherMixin",
     "KeyEventMixin",
     "LivingEntityRendererMixin",
     "PlayerMixin",
-    "SoundEngineMixin"
+    "SoundEngineMixin",
+    "blur.GuiRenderStateMixin",
+    "blur.PictureInPictureRendererMixin",
+    "chat.ChatListenerMixin"
   ],
   "server": [],
   "injectors": {

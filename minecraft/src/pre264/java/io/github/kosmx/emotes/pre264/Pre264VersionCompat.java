@@ -5,6 +5,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractSelectionList;
 import net.minecraft.client.gui.components.Renderable;
+import net.minecraft.client.gui.narration.NarratableEntry;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.resources.sounds.Sound;
@@ -18,7 +20,9 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.Strategy;
+import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
 import java.util.Optional;
 
 public interface Pre264VersionCompat extends McVersionCompat {
@@ -56,6 +60,21 @@ public interface Pre264VersionCompat extends McVersionCompat {
     }
 
     @Override
+    default int getMouseX(GuiGraphicsExtractor graphics, int mouseX) {
+        return mouseX;
+    }
+
+    @Override
+    default int getMouseY(GuiGraphicsExtractor graphics, int mouseY) {
+        return mouseY;
+    }
+
+    @Override
+    default Screen.@Nullable NarratableSearchResult findNarratableWidget(List<? extends NarratableEntry> entries, NarrationElementOutput output) {
+        return Screen.findNarratableWidget(entries, null);
+    }
+
+    @Override
     default void extractRenderable(Renderable renderable, GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         renderable.extractRenderState(graphics, mouseX, mouseY, partialTick);
     }
@@ -79,9 +98,14 @@ public interface Pre264VersionCompat extends McVersionCompat {
     }
 
     @Override
-    default void extractEntityInInventory(GuiGraphicsExtractor graphics, int x0, int y0, int x1, int y1, int scale, float yOffset, float mouseX, float mouseY, LivingEntity entity, boolean followMouse) {
+    default void extractEntityInInventory(GuiGraphicsExtractor graphics, int x0, int y0, int x1, int y1, float scale, float yOffset, float mouseX, float mouseY, LivingEntity entity, boolean followMouse) {
         float lookX = followMouse ? mouseX : (x0 + x1) / 2.0F;
         float lookY = followMouse ? mouseY : (y0 + y1) / 2.0F;
-        InventoryScreen.extractEntityInInventoryFollowsMouse(graphics, x0, y0, x1, y1, scale, yOffset, lookX, lookY, entity);
+        InventoryScreen.extractEntityInInventoryFollowsMouse(graphics, x0, y0, x1, y1, (int) scale, yOffset, lookX, lookY, entity);
+    }
+
+    @Override
+    default Component getLoadingMessage() {
+        return Component.translatable("gui.friends.button.loading");
     }
 }
